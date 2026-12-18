@@ -12,6 +12,7 @@
 
 void print_usage(const char *progname) {
   printf("Usage: %s [options]\n", progname);
+  printf("Online simulator: https://enigma-machine-ten.vercel.app/\n");
   printf("Options:\n");
   printf("  -h, --help               Show this help message\n");
   printf("  -e, --encrypt <text>     Encrypt/decrypt the provided text\n");

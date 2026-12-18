@@ -1,6 +1,6 @@
 # Interface checks
 
-Use sample text for these checks. Use a separate browser profile and an empty working directory for the native application.
+Open the [live simulator](https://enigma-machine-ten.vercel.app/) for the browser checks. Use sample text for these checks. Use a separate browser profile and an empty working directory for the native application.
 
 ## Check the history
 

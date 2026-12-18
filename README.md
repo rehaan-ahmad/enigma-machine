@@ -4,9 +4,11 @@
 
 **Three rotors · 26 lamps · One key for each letter**
 
+**[Open Enigma M3 online](https://enigma-machine-ten.vercel.app/)**
+
 [Use the simulator](#use-the-simulator) · [Build the C application](#build-the-c-application) · [Deploy to Vercel](#deploy-to-vercel) · [Run the tests](#run-the-tests)
 
-![Browser simulator with a three-rotor machine and the input and output logs](assets/browser.png)
+[![Browser simulator with a three-rotor machine and the input and output logs](assets/browser.png)](https://enigma-machine-ten.vercel.app/)
 
 </div>
 
@@ -17,7 +19,7 @@ Type a letter. The rotors move. A lamp shows the output letter. The message log 
 
 ## Use the simulator
 
-Open the deployed site. To use a local copy, run this command from the project directory.
+Open [enigma-machine-ten.vercel.app](https://enigma-machine-ten.vercel.app/). To use a local copy, run this command from the project directory.
 
 ```sh
 python3 -m http.server 8000 --bind 127.0.0.1 --directory web
@@ -146,6 +148,8 @@ Save this example as `presets/demo.enigma`. Create the directory if necessary. R
 </details>
 
 ## Deploy to Vercel
+
+The [live simulator](https://enigma-machine-ten.vercel.app/) runs on Vercel. To deploy your own copy, follow these steps.
 
 1. Push the project files to your Git repository.
 2. Import the repository into Vercel.
