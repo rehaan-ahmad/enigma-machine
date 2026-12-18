@@ -1,329 +1,334 @@
 #include "gui.h"
 #include "cracker.h"
+#include "history.h"
 #include <raylib.h>
-#include <string.h>
-#include <ctype.h>
-#include <stdio.h>
-#include <time.h>
 #include <stdlib.h>
+#include <string.h>
 
-#define WINDOW_WIDTH 1000
-#define WINDOW_HEIGHT 700
+enum { W = 1120, H = 740, PAGE = 100, NORMAL, CLEAR_LOGS, SEARCH };
+#define INK CLITERAL(Color){14, 23, 25, 255}
+#define PANEL CLITERAL(Color){25, 38, 41, 255}
+#define EDGE CLITERAL(Color){54, 72, 74, 255}
+#define PAPER CLITERAL(Color){244, 237, 214, 255}
+#define MUTED CLITERAL(Color){161, 181, 178, 255}
+#define AMBER CLITERAL(Color){255, 194, 96, 255}
+#define MINT CLITERAL(Color){109, 224, 192, 255}
+#define ALERT CLITERAL(Color){255, 140, 119, 255}
 
-// Colors
-#define COLOR_BG (Color){ 24, 24, 24, 255 }
-#define COLOR_PANEL (Color){ 40, 40, 40, 255 }
-#define COLOR_ROTOR (Color){ 60, 60, 60, 255 }
-#define COLOR_LAMP_OFF (Color){ 30, 30, 30, 255 }
-#define COLOR_LAMP_ON (Color){ 255, 230, 100, 255 }
-#define COLOR_KEY (Color){ 50, 50, 50, 255 }
-#define COLOR_TEXT (Color){ 200, 200, 200, 255 }
-#define COLOR_ACCENT (Color){ 200, 50, 50, 255 }
-
-static const char* KB_ROWS[] = {"QWERTZUIO", "ASDFGHJK", "PYXCVBNM"};
-static int KB_OFFSETS[] = {0, 25, 50};
-
-static void OpenLogFile(const char* filename) {
-#if defined(_WIN32)
-    char cmd[128];
-    snprintf(cmd, sizeof(cmd), "start %s", filename);
-    system(cmd);
-#elif defined(__APPLE__)
-    char cmd[128];
-    snprintf(cmd, sizeof(cmd), "open %s", filename);
-    system(cmd);
-#else
-    char cmd[128];
-    snprintf(cmd, sizeof(cmd), "xdg-open %s", filename);
-    system(cmd);
-#endif
+static Font font;
+static Vector2 mouse;
+static int mode;
+static bool interactive, hovering;
+static const char *notice;
+static double until;
+static void notify(const char *msg) {
+  notice = msg;
+  until = GetTime() + 2;
 }
-
+static void label(const char *s, int x, int y, int size, Color col) {
+  DrawTextEx(font, s, (Vector2){x, y}, size, 1, col);
+}
+static void center(const char *s, int x, int y, int size, Color col) {
+  Vector2 v = MeasureTextEx(font, s, size, 1);
+  label(s, x - v.x / 2, y - size / 2, size, col);
+}
+static void box(int x, int y, int w, int h, Color c) {
+  DrawRectangleRounded((Rectangle){x, y, w, h}, 0.12f, 8, c);
+}
+static bool hot(int x, int y, int w, int h) {
+  bool over =
+      interactive && CheckCollisionPointRec(mouse, (Rectangle){x, y, w, h});
+  hovering |= over;
+  return over;
+}
+static bool button(const char *s, int x, int y, int w, Color c) {
+  bool over = hot(x, y, w, 32);
+  box(x, y, w, 32, over ? c : EDGE);
+  center(s, x + w / 2, y + 16, 16, over ? INK : c);
+  return over && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+}
 void gui_init(void) {
-    SetConfigFlags(FLAG_WINDOW_RESIZABLE);
-    InitWindow(WINDOW_WIDTH, WINDOW_HEIGHT, "Enigma Machine Simulator - Raylib GUI");
-    SetTargetFPS(60);
+  SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_MSAA_4X_HINT);
+  InitWindow(W, H, "Enigma M3");
+  SetWindowMinSize(840, 555);
+  SetTargetFPS(60);
+  SetExitKey(KEY_NULL);
+  const char *file = "assets/LiberationMono-Bold.ttf";
+  if (!FileExists(file))
+    file = TextFormat("%sassets/LiberationMono-Bold.ttf",
+                      GetApplicationDirectory());
+  font = LoadFontEx(file, 48, NULL, 0);
+  SetTextureFilter(font.texture, TEXTURE_FILTER_BILINEAR);
 }
-
 void gui_cleanup(void) {
-    CloseWindow();
+  UnloadFont(font);
+  CloseWindow();
 }
 
-static void draw_rotor(int x, int y, int pos, const char* name) {
-    DrawRectangleRounded((Rectangle){ x - 40, y - 60, 80, 120 }, 0.2, 10, COLOR_ROTOR);
-    DrawRectangleRoundedLines((Rectangle){ x - 40, y - 60, 80, 120 }, 0.2, 10, GRAY);
-    
-    char letter[2] = { 'A' + pos, '\0' };
-    DrawText(letter, x - 15, y - 30, 60, WHITE);
-    DrawText(name, x - MeasureText(name, 20)/2, y + 70, 20, LIGHTGRAY);
+static void tape(const Tape *t, size_t offset, int y, const char *title,
+                 Color color, const char *path) {
+  size_t end = tape_end(t, offset), start = end > PAGE ? end - PAGE : 0;
+  box(676, y, 412, 202, PANEL);
+  DrawRectangle(676, y + 20, 4, 22, color);
+  label(title, 697, y + 18, 21, color);
+  label(TextFormat("%zu", t->length), 787, y + 20, 17, MUTED);
+  if (button("Copy", 920, y + 13, 66, color)) {
+    if (t->length) {
+      SetClipboardText(t->text);
+      notify("Copied all letters");
+    } else
+      notify("History is empty");
+  }
+  if (button("Log", 994, y + 13, 72, PAPER)) {
+#if defined(__APPLE__)
+    system(path[0] == 'i' ? "open input.log" : "open output.log");
+#else
+    system(path[0] == 'i' ? "xdg-open input.log &" : "xdg-open output.log &");
+#endif
+  }
+  DrawLine(697, y + 55, 1066, y + 55, EDGE);
+  if (!end)
+    label(offset ? "No letters on this page" : "Waiting for input...", 697,
+          y + 74, 18, MUTED);
+  for (size_t i = start; i < end; i++) {
+    int k = i - start, col = k % 20;
+    label((char[]){t->text[i], 0}, 697 + col * 16 + col / 5 * 14,
+          y + 67 + k / 20 * 25, 22, color);
+  }
 }
 
-static void draw_lamp(int x, int y, char letter, bool on) {
-    if (on) {
-        DrawCircleGradient(x, y, 25, COLOR_LAMP_ON, (Color){ 200, 150, 0, 0 });
-        DrawCircle(x, y, 20, COLOR_LAMP_ON);
-        DrawText((char[]){letter, '\0'}, x - 8, y - 12, 24, BLACK);
-    } else {
-        DrawCircle(x, y, 20, COLOR_LAMP_OFF);
-        DrawCircleLines(x, y, 20, GRAY);
-        DrawText((char[]){letter, '\0'}, x - 8, y - 12, 24, GRAY);
+static void rotors(EnigmaMachine *m) {
+  box(32, 92, 620, 150, PANEL);
+  label("ROTORS", 54, 112, 18, MUTED);
+  label(TextFormat("Start  %c%c%c", 'A' + m->startPositions[0],
+                   'A' + m->startPositions[1], 'A' + m->startPositions[2]),
+        54, 147, 19, PAPER);
+  label("Click to step", 54, 186, 16, MUTED);
+  label("Right to reverse", 54, 206, 16, MUTED);
+  for (int i = 0; i < 3; i++) {
+    int x = 237 + i * 136;
+    Rotor *r = &m->rotors[i];
+    bool over = hot(x, 109, 116, 114);
+    box(x, 109, 116, 114, over ? MINT : EDGE);
+    box(x + 2, 111, 112, 110, INK);
+    center(TextFormat("%s  /  %02d", m->rotorNames[i], m->ringSettings[i]),
+           x + 58, 129, 16, MUTED);
+    for (int j = 0; j < 9; j++)
+      DrawRectangle(x + 87, 150 + j * 7, 14, 3, j == 4 ? AMBER : EDGE);
+    box(x + 14, 146, 62, 66, PAPER);
+    center(TextFormat("%c", rotorGetPositionLetter(r)), x + 45, 178, 54, INK);
+    if (over && IsMouseButtonPressed(0))
+      rotorStep(r);
+    if (over && IsMouseButtonPressed(1))
+      rotorSetPosition(r, r->currentPosition - 1);
+  }
+}
+
+static char keyboard(EnigmaMachine *m, char last, char out, char *plug) {
+  const char *rows[] = {"QWERTZUIO", "ASDFGHJK", "PYXCVBNML"};
+  char clicked = 0;
+  box(32, 258, 620, 416, PANEL);
+  label("LAMPBOARD", 54, 274, 17, MUTED);
+  label("KEYBOARD", 54, 477, 17, MUTED);
+  DrawLine(54, 465, 630, 465, EDGE);
+  for (int row = 0; row < 3; row++)
+    for (int i = 0; rows[row][i]; i++) {
+      char c = rows[row][i], s[] = {c, 0};
+      int x = 86 + i * 64 + (row == 1 ? 32 : 0), y = 323 + row * 54;
+      bool lit = c == out;
+      if (lit)
+        DrawCircleGradient(x, y, 39, AMBER, Fade(AMBER, 0));
+      DrawCircle(x, y, 22, lit ? PAPER : EDGE);
+      DrawCircle(x, y, 20, lit ? AMBER : INK);
+      center(s, x, y, 23, lit ? INK : MUTED);
+      y += 201;
+      bool over = hot(x - 26, y - 22, 52, 44);
+      bool selected = c == last || c == *plug;
+      box(x - 26, y - 20, 52, 46, INK);
+      box(x - 26, y - 22, 52, 44, selected ? MINT : over ? PAPER : EDGE);
+      center(s, x, y, 24, selected || over ? INK : PAPER);
+      if (m->plugboard.map[c - 'A'] != c - 'A')
+        DrawCircle(x + 18, y - 14, 3, AMBER);
+      if (over && IsMouseButtonPressed(0))
+        clicked = c;
+      if (over && IsMouseButtonPressed(1)) {
+        if (!*plug)
+          *plug = c;
+        else {
+          if (c != *plug && !addPlugPairToMachine(m, *plug, c))
+            notify("Pair unavailable");
+          *plug = 0;
+        }
+      }
     }
+  return clicked;
 }
 
-static void draw_key(int x, int y, char letter, bool pressed) {
-    Rectangle rect = { x - 22, y - 22, 44, 44 };
-    DrawRectangleRounded(rect, 0.2, 10, pressed ? GRAY : COLOR_KEY);
-    DrawRectangleRoundedLines(rect, 0.2, 10, pressed ? LIGHTGRAY : DARKGRAY);
-    DrawText((char[]){letter, '\0'}, x - 8, y - 12, 24, WHITE);
+static void plugs(EnigmaMachine *m, char plug) {
+  box(676, 566, 412, 108, PANEL);
+  label("PLUGBOARD", 696, 578, 17, MUTED);
+  label(plug ? TextFormat("%c + select another key", plug)
+             : "Right-click two keys",
+        836, 578, 16, MINT);
+  int n = 0;
+  for (int i = 0; i < 26; i++) {
+    int j = m->plugboard.map[i];
+    if (j <= i)
+      continue;
+    int x = 696 + n % 5 * 76, y = 603 + n / 5 * 33;
+    if (button(TextFormat("%c %c", 'A' + i, 'A' + j), x, y, 66, AMBER))
+      removePlugPairFromMachine(m, 'A' + i);
+    n++;
+  }
+  if (!n)
+    label("No pairs connected", 696, 618, 18, PAPER);
 }
 
-void gui_run(EnigmaMachine* machine) {
-    char last_out = 0;
-    char last_in = 0;
-    char plug_start = 0;
-    
-    // Cracking state
-    bool cracking_mode = false;
-    char crib_input[64] = "";
-    int crib_len = 0;
-    CrackerStatus crack_status = {0};
-
-    // Log files opened once per session
-    FILE *f_in = fopen("input.log", "a");
-    FILE *f_out = fopen("output.log", "a");
-
-    while (!WindowShouldClose()) {
-        int sw = GetScreenWidth();
-        int sh = GetScreenHeight();
-        
-        time_t now = time(NULL);
-        struct tm *t = localtime(&now);
-        char time_str[32];
-        strftime(time_str, sizeof(time_str), "[%Y-%m-%d %H:%M:%S] ", t);
-        
-        // Input Handling
-        last_in = 0;
-        for (int i = 'A'; i <= 'Z'; i++) {
-            if (IsKeyDown(i)) {
-                last_in = i;
-                break;
-            }
-        }
-
-        if (IsKeyPressed(KEY_ESCAPE)) break;
-        if (IsKeyPressed(KEY_BACKSPACE)) {
-            resetMachine(machine);
-            last_out = 0;
-        }
-
-        // Logic
-        if (last_in != 0) {
-            if (IsKeyPressed(last_in)) {
-                last_out = encryptChar(machine, last_in);
-                if (f_in) { fprintf(f_in, "%s%c\n", time_str, last_in); fflush(f_in); }
-                if (f_out) { fprintf(f_out, "%s%c\n", time_str, last_out); fflush(f_out); }
-            }
-        } else {
-            last_out = 0;
-        }
-
-        // Drawing
-        BeginDrawing();
-        ClearBackground(COLOR_BG);
-
-        // Header
-        DrawText("ENIGMA M3 SIMULATOR", 30, 30, 30, WHITE);
-        DrawText("PRESS A-Z TO ENCRYPT | BACKSPACE TO RESET", 30, 70, 20, GRAY);
-
-        // Rotors
-        // Left (0), Middle (1), Right (2)
-        int rotor_base_x = sw / 2 - 150;
-        for (int i = 0; i < NUM_ROTORS; i++) {
-            char name[16];
-            snprintf(name, sizeof(name), "Rotor %s", machine->rotorNames[i]);
-            int rx = rotor_base_x + i * 150;
-            int ry = 200;
-            
-            // Interaction: Clicking advances the rotor manually
-            Rectangle rec = { rx - 40, ry - 60, 80, 120 };
-            if (CheckCollisionPointRec(GetMousePosition(), rec) && IsMouseButtonPressed(MOUSE_LEFT_BUTTON)) {
-                rotorStep(&machine->rotors[i]);
-            }
-            
-            draw_rotor(rx, ry, machine->rotors[i].currentPosition, name);
-        }
-
-        // Lampboard
-        int lb_x = sw / 2 - 270;
-        int lb_y = 380;
-        for (int r = 0; r < 3; r++) {
-            int len = strlen(KB_ROWS[r]);
-            for (int i = 0; i < len; i++) {
-                char c = KB_ROWS[r][i];
-                draw_lamp(lb_x + KB_OFFSETS[r] + i * 60, lb_y + r * 60, c, c == last_out);
-            }
-        }
-
-        // Keyboard & Plugboard Logic
-        int kb_x = sw / 2 - 270;
-        int kb_y = 580;
-        for (int r = 0; r < 3; r++) {
-            int len = strlen(KB_ROWS[r]);
-            for (int i = 0; i < len; i++) {
-                char c = KB_ROWS[r][i];
-                int kx = kb_x + KB_OFFSETS[r] + i * 60;
-                int ky = kb_y + r * 55;
-                
-                // Interaction: Clicking a key with RIGHT MOUSE starts/ends a plug pair
-                Rectangle krec = { kx - 22, ky - 22, 44, 44 };
-                if (CheckCollisionPointRec(GetMousePosition(), krec) && IsMouseButtonPressed(MOUSE_RIGHT_BUTTON)) {
-                    if (plug_start == 0) {
-                        plug_start = c;
-                    } else {
-                        if (plug_start != c) {
-                            addPlugPairToMachine(machine, plug_start, c);
-                        }
-                        plug_start = 0;
-                    }
-                }
-                
-                draw_key(kx, ky, c, (c == last_in || c == plug_start));
-            }
-        }
-
-        // Plugboard Panel
-        int pb_w = 220;
-        DrawRectangleRounded((Rectangle){ sw - pb_w - 30, 130, pb_w, 400 }, 0.1, 10, COLOR_PANEL);
-        DrawText("PLUGBOARD", sw - pb_w - 10, 150, 20, WHITE);
-        DrawText("Right-click keys to pair", sw - pb_w - 10, 175, 12, GRAY);
-        
-        int pb_idx = 0;
-        for (int i = 0; i < ALPHABET_SIZE; i++) {
-            if (machine->plugboard.map[i] > i) {
-                char pair[16];
-                snprintf(pair, sizeof(pair), "%c <-> %c", 'A' + i, 'A' + machine->plugboard.map[i]);
-                
-                Rectangle p_rec = { sw - pb_w, 200 + pb_idx * 25, 200, 20 };
-                bool p_hover = CheckCollisionPointRec(GetMousePosition(), p_rec);
-                
-                DrawText(pair, p_rec.x, p_rec.y, 18, p_hover ? WHITE : LIGHTGRAY);
-                
-                if (p_hover && IsMouseButtonPressed(MOUSE_LEFT_BUTTON)) {
-                    removePlugPairFromMachine(machine, 'A' + i);
-                }
-                
-                pb_idx++;
-            }
-        }
-
-        // Action Buttons (Open Logs & Clear)
-        int btn_y = 480;
-        Rectangle btn_in = { sw - pb_w - 30, btn_y, pb_w, 35 };
-        Rectangle btn_out = { sw - pb_w - 30, btn_y + 45, pb_w, 35 };
-        Rectangle btn_clear = { sw - pb_w - 30, btn_y + 90, pb_w, 35 };
-
-        // Open Input Log
-        bool h_in = CheckCollisionPointRec(GetMousePosition(), btn_in);
-        DrawRectangleRounded(btn_in, 0.2, 10, h_in ? GRAY : COLOR_KEY);
-        DrawText("OPEN INPUT LOG", btn_in.x + 40, btn_in.y + 10, 14, WHITE);
-        if (h_in && IsMouseButtonPressed(MOUSE_LEFT_BUTTON)) OpenLogFile("input.log");
-
-        // Open Output Log
-        bool h_out = CheckCollisionPointRec(GetMousePosition(), btn_out);
-        DrawRectangleRounded(btn_out, 0.2, 10, h_out ? GRAY : COLOR_KEY);
-        DrawText("OPEN OUTPUT LOG", btn_out.x + 40, btn_out.y + 10, 14, WHITE);
-        if (h_out && IsMouseButtonPressed(MOUSE_LEFT_BUTTON)) OpenLogFile("output.log");
-
-        // Clear Logs
-        bool h_clear = CheckCollisionPointRec(GetMousePosition(), btn_clear);
-        DrawRectangleRounded(btn_clear, 0.2, 10, h_clear ? COLOR_ACCENT : COLOR_KEY);
-        DrawText("CLEAR ALL LOGS", btn_clear.x + 40, btn_clear.y + 10, 14, WHITE);
-        
-        if (h_clear && IsMouseButtonPressed(MOUSE_LEFT_BUTTON)) {
-            if (f_in) freopen("input.log", "w", f_in);
-            if (f_out) freopen("output.log", "w", f_out);
-        }
-
-        // Cracking Interface
-        Rectangle btn_crack_toggle = { 30, sh - 100, 200, 40 };
-        bool h_crack = CheckCollisionPointRec(GetMousePosition(), btn_crack_toggle);
-        DrawRectangleRounded(btn_crack_toggle, 0.2, 10, cracking_mode ? COLOR_ACCENT : COLOR_KEY);
-        DrawText(cracking_mode ? "EXIT CRACKER" : "OPEN CRACKER", btn_crack_toggle.x + 30, btn_crack_toggle.y + 10, 16, WHITE);
-        
-        if (h_crack && IsMouseButtonPressed(MOUSE_LEFT_BUTTON)) {
-            cracking_mode = !cracking_mode;
-        }
-
-        if (cracking_mode) {
-            DrawRectangle(0, 0, sw, sh, (Color){ 0, 0, 0, 200 }); // Overlay
-            DrawRectangleRounded((Rectangle){ sw/2 - 250, sh/2 - 150, 500, 300 }, 0.1, 10, COLOR_PANEL);
-            DrawText("AUTO-DECRYPT (BRUTE FORCE)", sw/2 - 180, sh/2 - 130, 24, WHITE);
-            
-            DrawText("ENTER CRIB (Guessed Plaintext):", sw/2 - 230, sh/2 - 80, 18, GRAY);
-            DrawRectangle(sw/2 - 230, sh/2 - 50, 460, 40, BLACK);
-            DrawRectangleLines(sw/2 - 230, sh/2 - 50, 460, 40, GRAY);
-            DrawText(crib_input, sw/2 - 220, sh/2 - 40, 20, YELLOW);
-
-            // Handle Crib Typing
-            int key = GetCharPressed();
-            while (key > 0) {
-                if ((key >= 32) && (key <= 125) && (crib_len < 63)) {
-                    crib_input[crib_len] = (char)toupper(key);
-                    crib_input[++crib_len] = '\0';
-                }
-                key = GetCharPressed();
-            }
-            if (IsKeyPressed(KEY_BACKSPACE) && crib_len > 0) {
-                crib_input[--crib_len] = '\0';
-            }
-
-            // Start Crack Button
-            Rectangle btn_run = { sw/2 - 100, sh/2 + 20, 200, 40 };
-            bool h_run = CheckCollisionPointRec(GetMousePosition(), btn_run);
-            DrawRectangleRounded(btn_run, 0.2, 10, h_run ? GREEN : DARKGREEN);
-            DrawText("RUN CRACKER", btn_run.x + 40, btn_run.y + 10, 16, WHITE);
-
-            if (h_run && IsMouseButtonPressed(MOUSE_LEFT_BUTTON) && crib_len > 2) {
-                // To keep it simple for this version, we read the output.log as our "captured ciphertext"
-                // In a real scenario, this would be the message you're trying to break.
-                FILE* f = fopen("output.log", "r");
-                if (f) {
-                    char captured[1024] = "";
-                    char line[256];
-                    while (fgets(line, sizeof(line), f)) {
-                        // Extract char from log "[YYYY...] C"
-                        char* last_space = strrchr(line, ' ');
-                        if (last_space && isalpha(last_space[1])) {
-                            strncat(captured, &last_space[1], 1);
-                        }
-                    }
-                    fclose(f);
-
-                    if (strlen(captured) > 0) {
-                        crack_status.ciphertext = captured;
-                        crack_status.crib = crib_input;
-                        crack_code(&crack_status); // This is blocking for now, but fast enough for M3
-
-                        if (crack_status.success) {
-                            // Apply found settings
-                            const char* found_names[3] = { crack_status.found_rotor_names[0], crack_status.found_rotor_names[1], crack_status.found_rotor_names[2] };
-                            setRotorOrder(machine, found_names);
-                            setStartPositions(machine, crack_status.found_start_pos);
-                            resetMachine(machine);
-                            cracking_mode = false;
-                        }
-                    }
-                }
-            }
-            
-            if (crack_status.progress > 0 && !crack_status.success) {
-                DrawText("No match found. Try a different crib.", sw/2 - 150, sh/2 + 80, 16, RED);
-            }
-        }
-
-        EndDrawing();
+static void dialog(History *h, EnigmaMachine *m) {
+  static char crib[31];
+  static bool failed;
+  interactive = true;
+  DrawRectangle(0, 0, W, H, Fade(INK, 0.88f));
+  box(300, 248, 520, 244, PANEL);
+  bool clear = mode == CLEAR_LOGS;
+  label(clear ? "Clear both logs?" : "Rotor search", 328, 274, 26,
+        clear ? ALERT : AMBER);
+  label(clear ? "This deletes all input and output letters."
+              : "Enter 3 to 30 expected plaintext letters.",
+        328, 319, 17, PAPER);
+  if (!clear) {
+    int n = strlen(crib);
+    for (int c; (c = GetCharPressed());) {
+      if (c >= 'a' && c <= 'z')
+        c -= 32;
+      if (c >= 'A' && c <= 'Z' && n < 30) {
+        crib[n++] = c;
+        crib[n] = 0;
+        failed = false;
+      }
     }
-
-    if (f_in) fclose(f_in);
-    if (f_out) fclose(f_out);
+    if (IsKeyPressed(KEY_BACKSPACE) && n)
+      crib[--n] = 0;
+    box(328, 350, 464, 42, INK);
+    label(crib, 338, 360, 21, MINT);
+    if (failed)
+      label("No match found.", 328, 398, 16, ALERT);
+  }
+  if (button("Cancel", 328, 433, 122, PAPER) || IsKeyPressed(KEY_ESCAPE)) {
+    mode = NORMAL;
+    failed = false;
+  } else if (clear && button("Clear both", 646, 433, 146, ALERT)) {
+    history_clear(h);
+    mode = NORMAL;
+  } else if (!clear &&
+             (button("Search", 646, 433, 146, AMBER) ||
+              IsKeyPressed(KEY_ENTER)) &&
+             strlen(crib) >= 3 && h->output.length) {
+    CrackerStatus status = {.ciphertext = h->output.text, .crib = crib};
+    crack_code(&status);
+    failed = !status.success;
+    if (!failed) {
+      *m = createEnigmaMachine();
+      setRotorOrder(m, (const char *[]){status.found_rotor_names[0],
+                                        status.found_rotor_names[1],
+                                        status.found_rotor_names[2]});
+      setStartPositions(m, status.found_start_pos);
+      mode = NORMAL;
+      notify("Match applied");
+    }
+  }
+}
+void gui_run(EnigmaMachine *m) {
+  History h;
+  history_open(&h);
+  char last = 0, out = 0, plug = 0;
+  mode = NORMAL;
+  while (!WindowShouldClose()) {
+    int w = GetScreenWidth(), height = GetScreenHeight();
+    float scale = (float)w / W;
+    if (scale * H > height)
+      scale = (float)height / H;
+    Camera2D camera = {
+        .zoom = scale,
+        .offset = {(w - W * scale) / 2, (height - H * scale) / 2}};
+    mouse = GetScreenToWorld2D(GetMousePosition(), camera);
+    hovering = false;
+    interactive = mode == NORMAL;
+    if (interactive && IsKeyPressed(KEY_ESCAPE))
+      break;
+    if (interactive) {
+      int delta = (int)GetMouseWheelMove() * 20;
+      if (IsKeyPressed(KEY_PAGE_UP))
+        delta = PAGE;
+      if (IsKeyPressed(KEY_PAGE_DOWN))
+        delta = -PAGE;
+      history_scroll(&h, delta, PAGE);
+      for (int c; (c = GetCharPressed());) {
+        char result = history_type(&h, m, c);
+        if (result) {
+          out = result;
+          last = c >= 'a' ? c - 32 : c;
+        }
+      }
+    }
+    BeginDrawing();
+    ClearBackground(INK);
+    BeginMode2D(camera);
+    for (int i = 0; i < 3; i++)
+      DrawRectangle(32 + i * 11, 25 + i * 4, 7, 34 - i * 4, MINT);
+    label("ENIGMA", 83, 17, 42, PAPER);
+    label("M3", 257, 17, 42, MINT);
+    label("ROTOR CIPHER   /   UKW-B", 367, 34, 17, MUTED);
+    if (button("Reset rotors", 766, 26, 156, PAPER) ||
+        (interactive && IsKeyPressed(KEY_BACKSPACE))) {
+      resetMachine(m);
+      last = out = plug = 0;
+    }
+    if (button("Rotor search", 934, 26, 154, AMBER)) {
+      if (h.output.length)
+        mode = SEARCH;
+      else
+        notify("Enter a message first");
+    }
+    DrawLine(32, 75, 1088, 75, EDGE);
+    rotors(m);
+    char key = keyboard(m, last, out, &plug);
+    if (key && !h.error) {
+      last = key;
+      out = history_type(&h, m, key);
+    }
+    plugs(m, plug);
+    tape(&h.input, h.offset, 92, "INPUT", MINT, "input.log");
+    tape(&h.output, h.offset, 308, "OUTPUT", AMBER, "output.log");
+    if (button("Older", 676, 522, 86, PAPER))
+      history_scroll(&h, PAGE, PAGE);
+    if (button("Newer", 770, 522, 86, PAPER))
+      history_scroll(&h, -PAGE, PAGE);
+    if (button("Latest", 864, 522, 92, MINT))
+      h.offset = 0;
+    if (button("Clear...", 964, 522, 124, ALERT))
+      mode = CLEAR_LOGS;
+    if (h.error)
+      label("Log error. Check file access and restart.", 32, 698, 18, ALERT);
+    else if (GetTime() < until)
+      label(notice, 32, 698, 18, MINT);
+    else
+      label("A-Z  Type     Backspace  Reset     Esc  Exit", 32, 698, 17, MUTED);
+    DrawCircle(684, 708, 5, h.offset ? AMBER : MINT);
+    label(h.offset ? TextFormat("%zu letters back", h.offset) : "Live history",
+          700, 698, 17, PAPER);
+    if (last)
+      label(TextFormat("%c  ->  %c", last, out), 978, 694, 22, AMBER);
+    if (mode != NORMAL) {
+      bool clearing = mode == CLEAR_LOGS;
+      dialog(&h, m);
+      if (clearing && !h.input.length)
+        last = out = 0;
+    }
+    SetMouseCursor(hovering ? MOUSE_CURSOR_POINTING_HAND
+                            : MOUSE_CURSOR_DEFAULT);
+    EndMode2D();
+    EndDrawing();
+  }
+  history_close(&h);
 }

@@ -1,4 +1,5 @@
 #include "preset.h"
+#include "rotor_presets.h"
 #include "cJSON.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -76,76 +77,74 @@ bool preset_load(EnigmaMachine* machine, const char* presetName) {
     FILE *f = fopen(filePath, "r");
     if (!f) return false;
 
-    fseek(f, 0, SEEK_END);
+    if (fseek(f, 0, SEEK_END) != 0) {
+        fclose(f);
+        return false;
+    }
     long len = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    char *data = malloc(len + 1);
-    fread(data, 1, len, f);
-    data[len] = '\0';
+    rewind(f);
+    char *data = len > 0 ? malloc((size_t)len + 1) : NULL;
+    if (!data || fread(data, 1, len, f) != (size_t)len) {
+        free(data);
+        fclose(f);
+        return false;
+    }
+    data[len] = 0;
     fclose(f);
-
     cJSON *root = cJSON_Parse(data);
     free(data);
 
-    if (!root) return false;
-
-    // Reset machine to default first
-    *machine = createEnigmaMachine();
-
-    // Rotors
+    // Only apply a preset after all supplied fields pass validation.
+    bool valid = false;
+    EnigmaMachine next = createEnigmaMachine();
+    if (!cJSON_IsObject(root)) goto done;
     cJSON *rotors = cJSON_GetObjectItem(root, "rotors");
-    if (cJSON_IsArray(rotors)) {
+    if (rotors) {
+        if (!cJSON_IsArray(rotors) || cJSON_GetArraySize(rotors) != NUM_ROTORS) goto done;
         const char *names[NUM_ROTORS];
-        char nameBufs[NUM_ROTORS][8];
-        for (int i = 0; i < NUM_ROTORS && i < cJSON_GetArraySize(rotors); i++) {
-            strncpy(nameBufs[i], cJSON_GetArrayItem(rotors, i)->valuestring, 7);
-            nameBufs[i][7] = '\0';
-            names[i] = nameBufs[i];
+        for (int i = 0; i < NUM_ROTORS; i++) {
+            names[i] = cJSON_GetStringValue(cJSON_GetArrayItem(rotors, i));
+            if (!names[i]) goto done;
+            int j = 0;
+            while (j < numRotorPresets && strcmp(names[i], rotorPresets[j].name)) j++;
+            if (j == numRotorPresets) goto done;
+            for (int k = 0; k < i; k++)
+                if (!strcmp(names[k], names[i])) goto done;
         }
-        setRotorOrder(machine, names);
+        setRotorOrder(&next, names);
     }
-
-    // Rings
-    cJSON *rings = cJSON_GetObjectItem(root, "ring_settings");
-    if (cJSON_IsArray(rings)) {
-        int ringSettings[NUM_ROTORS];
-        for (int i = 0; i < NUM_ROTORS && i < cJSON_GetArraySize(rings); i++) {
-            ringSettings[i] = cJSON_GetArrayItem(rings, i)->valueint;
+    const char *keys[] = {"start_positions", "ring_settings"};
+    for (int base = 0; base <= 1; base++) {
+        cJSON *array = cJSON_GetObjectItem(root, keys[base]);
+        if (!array) continue;
+        if (!cJSON_IsArray(array) || cJSON_GetArraySize(array) != NUM_ROTORS) goto done;
+        int values[NUM_ROTORS];
+        for (int i = 0; i < NUM_ROTORS; i++) {
+            cJSON *v = cJSON_GetArrayItem(array, i);
+            if (!cJSON_IsNumber(v) || v->valuedouble != v->valueint ||
+                v->valueint < base || v->valueint >= base + 26) goto done;
+            values[i] = v->valueint;
         }
-        setRingSettings(machine, ringSettings);
+        if (base) setRingSettings(&next, values);
+        else setStartPositions(&next, values);
     }
-
-    // Starts
-    cJSON *starts = cJSON_GetObjectItem(root, "start_positions");
-    if (cJSON_IsArray(starts)) {
-        int startPositions[NUM_ROTORS];
-        for (int i = 0; i < NUM_ROTORS && i < cJSON_GetArraySize(starts); i++) {
-            startPositions[i] = cJSON_GetArrayItem(starts, i)->valueint;
-        }
-        setStartPositions(machine, startPositions);
-    }
-
-    // Reflector
     cJSON *refl = cJSON_GetObjectItem(root, "reflector");
-    if (cJSON_IsString(refl)) {
-        setReflector(machine, refl->valuestring);
-    }
-
-    // Plugboard
+    if (refl && (!cJSON_IsString(refl) || strcmp(refl->valuestring, "UKW-B"))) goto done;
     cJSON *plugs = cJSON_GetObjectItem(root, "plugboard");
-    if (cJSON_IsArray(plugs)) {
-        for (int i = 0; i < cJSON_GetArraySize(plugs); i++) {
-            cJSON *pair = cJSON_GetArrayItem(plugs, i);
-            if (cJSON_IsArray(pair) && cJSON_GetArraySize(pair) == 2) {
-                char from = cJSON_GetArrayItem(pair, 0)->valuestring[0];
-                char to = cJSON_GetArrayItem(pair, 1)->valuestring[0];
-                addPlugPairToMachine(machine, from, to);
-            }
-        }
+    if (plugs && !cJSON_IsArray(plugs)) goto done;
+    cJSON *pair;
+    cJSON_ArrayForEach(pair, plugs) {
+        if (!cJSON_IsArray(pair) || cJSON_GetArraySize(pair) != 2) goto done;
+        const char *a = cJSON_GetStringValue(cJSON_GetArrayItem(pair, 0));
+        const char *b = cJSON_GetStringValue(cJSON_GetArrayItem(pair, 1));
+        if (!a || !b || strlen(a) != 1 || strlen(b) != 1 ||
+            !addPlugPairToMachine(&next, *a, *b)) goto done;
     }
-
+    *machine = next;
+    valid = true;
+done:
     cJSON_Delete(root);
-    return true;
+    return valid;
 }
 
 int preset_list(char names[][64], int maxPresets) {
@@ -160,7 +159,7 @@ int preset_list(char names[][64], int maxPresets) {
         if (ext && strcmp(ext, ".enigma") == 0) {
             size_t len = ext - dir->d_name;
             if (len >= 64) len = 63;
-            strncpy(names[count], dir->d_name, len);
+            memcpy(names[count], dir->d_name, len);
             names[count][len] = '\0';
             count++;
         }

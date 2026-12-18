@@ -1,113 +1,175 @@
-# 📟 Enigma Machine Simulator (M3)
+<div align="center">
 
-[![C99](https://img.shields.io/badge/Language-C99-blue.svg)](https://en.wikipedia.org/wiki/C99)
-[![Raylib](https://img.shields.io/badge/GUI-Raylib-red.svg)](https://www.raylib.com/)
-[![ncurses](https://img.shields.io/badge/TUI-ncurses-green.svg)](https://invisible-island.net/ncurses/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+# Enigma M3
 
-> **"Can you crack the code?"**  
-> Step into the shoes of a WWII cryptographer. This project is a high-fidelity C implementation of the legendary **Enigma M3** machine, used by the Wehrmacht and Heer. From the signature double-stepping anomaly to the complex internal wiring, every detail has been meticulously simulated.
+**Three rotors · 26 lamps · One key for each letter**
 
----
+[Use the simulator](#use-the-simulator) · [Build the C application](#build-the-c-application) · [Deploy to Vercel](#deploy-to-vercel) · [Run the tests](#run-the-tests)
 
-## ✨ Features
+![Browser simulator with a three-rotor machine and the input and output logs](assets/browser.png)
 
-- **🎨 Modern Graphical Interface (NEW!)**: A hardware-accelerated GUI built with **Raylib**, featuring glowing lamps, 3D-style rotors, and interactive keys.
-- **🎯 Historical Accuracy**: Fully simulated Rotor (I-V) and Reflector (UKW-B) wirings.
-- **⚙️ Double-Stepping**: Accurate implementation of the historical mechanical stepping anomaly.
-- **🖥️ Retro TUI**: A character-based terminal interface built with `ncurses` for that classic hacker feel.
-- **📁 Preset System**: Save and load your complex machine configurations using JSON via `cJSON`.
-- **⌨️ CLI Mode**: Power-user support for headless encryption, decryption, and piping.
-- **✅ Self-Inverse Logic**: Perfectly replicates the Enigma's property where encryption and decryption are the same process.
+</div>
 
----
+Type a letter. The rotors move. A lamp shows the output letter. The message log keeps both letters.
 
-## 🚀 Getting Started
+> [!CAUTION]
+> Use this simulator for education only. The input log contains the original text. Do not enter confidential information.
 
-### Prerequisites
+## Use the simulator
 
-To build and run the simulator, you'll need:
-- **GCC** (or any C99-compliant compiler)
-- **Make**
-- **Raylib** (for the GUI experience):
-  - Ubuntu/Debian: `sudo apt install libraylib-dev`
-  - Fedora: `sudo dnf install raylib-devel`
-  - macOS: `brew install raylib`
-- **ncurses** (for the TUI experience):
-  - Ubuntu/Debian: `sudo apt install libncurses5-dev`
+Open the deployed site. To use a local copy, run this command from the project directory.
 
-### Installation
+```sh
+python3 -m http.server 8000 --bind 127.0.0.1 --directory web
+```
 
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/rehaan-ahmad/enigma-machine.git
-   cd enigma-machine
-   ```
+Open [the local simulator](http://127.0.0.1:8000).
 
-2. Compile the project:
-   ```bash
-   make
-   ```
-   > **Note**: Our **Smart Build System** automatically detects if Raylib is installed. If missing, it will gracefully fallback to the TUI-only version.
+### Check the machine
 
----
+1. Select **Settings**.
+2. Select **Defaults**.
+3. Select **Apply**.
+4. Remove all plugboard pairs.
+5. Enter `AAAAA`. The last five output letters must be `BDZGO`.
+6. Select **Reset rotors**.
+7. Enter `BDZGO`. The last five output letters must be `AAAAA`.
 
-## 🛠️ Usage
+| Setting | Default value |
+| --- | --- |
+| Rotors, left to right | I · II · III |
+| Rings | 01 · 01 · 01 |
+| Start positions | A · A · A |
+| Reflector | UKW-B |
+| Plugboard | No pairs |
 
-### 🎮 Interactive Mode (Default)
-Simply run the executable to launch the interface. It will default to **GUI** if Raylib is available, otherwise it will launch the **TUI**:
-```bash
+### Change the browser settings
+
+| Task | Procedure |
+| --- | --- |
+| Change the rotor order | Select **Settings**. Select three different rotors. Select **Apply**. |
+| Change a start position or ring | Select **Settings**. Change the value. Select **Apply**. |
+| Move one rotor | Select an arrow next to the rotor. |
+| Connect two letters | Select **Plugboard**. Select two unused keys. |
+| Remove a connection | Select the pair below the keyboard. |
+| Copy all letters from one log | Select **Copy** next to the log name. |
+| Download a log with time stamps | Select **↓ .log** next to the log name. |
+
+The display puts letters in groups of five. The spaces are for display only.
+
+## Keep or clear the history
+
+**Reset rotors** returns the rotors to their start positions. It keeps both logs.
+
+**Clear** deletes both logs after confirmation. It keeps the current rotor positions.
+
+| Interface | Storage | When you open the simulator again |
+| --- | --- | --- |
+| Browser | Local storage for this site and browser profile | The simulator restores the letters, settings and rotor positions. |
+| Desktop and terminal | `input.log` and `output.log` in the working directory | The simulator reads each file separately. It starts with the default settings or the selected preset. |
+| Command line and pipe | Standard output | The command has no effect on the logs. |
+
+Use one session at a time. The browser does not send messages to a server. A different site address has separate storage.
+
+Download both logs before you delete site data. Private browsing, storage limits and browser settings can prevent storage. A downloaded file stays on your device after you clear the display.
+
+## Build the C application
+
+Install a C99 compiler, Make, pkg-config and the ncurses development files. For the desktop interface, install [raylib](https://www.raylib.com/). The desktop build was tested with raylib 5.5.
+
+```sh
+git clone https://github.com/rehaan-ahmad/enigma-machine.git
+cd enigma-machine
+make
 ./enigma
 ```
-- **Explicit GUI**: `./enigma --gui`
-- **Explicit TUI**: `./enigma --tui`
 
-### 💻 Command Line Mode
-Perform quick encryptions or batch processing:
-```bash
-# Direct encryption
-./enigma --encrypt "HELLO WORLD"
+If pkg-config cannot find raylib, the application opens the terminal interface. After you install raylib, run `make clean`. Then run `make` again.
 
-# Using a saved preset
-./enigma --preset "MySecretConfig" --encrypt "QSV"
+![Desktop application with rotor windows, lamps, keys and two history panels](assets/preview.png)
 
-# Piping support
-echo "TOP SECRET" | ./enigma
+| Task | Desktop · `./enigma --gui` | Terminal · `./enigma --tui` |
+| --- | --- | --- |
+| Enter letters | Type A–Z or select a key. | Type A–Z. |
+| Reset the rotors | Press Backspace. | Press Backspace or `\|`. |
+| Read earlier or later entries | Use the mouse wheel or Page Up and Page Down. | Press Page Up or Page Down. |
+| Show the last entry | Select **Latest**. | Press End. |
+| Delete both logs | Select **Clear...**. Select **Clear both**. | Press F2. Press Y. |
+| Exit | Press Esc. | Press Esc. |
+
+Use a terminal with at least 70 columns and 21 rows.
+
+On the desktop, click a rotor to move it forward. Right-click it to move it back. Right-click two keys to connect them. Select a pair to remove it.
+
+<details>
+<summary><strong>Desktop rotor search</strong></summary>
+
+The search uses the complete output log. Use a single message with rings 01, 01, 01 and no plugboard pairs.
+
+1. Select **Rotor search**.
+2. Enter 3 to 30 letters that you expect in the original message.
+3. Select **Search**.
+
+The window can stop responding during the search. The first match replaces the machine settings. A short sequence can give an incorrect match.
+
+</details>
+
+### Use the command line
+
+Use uppercase letters. The command copies other characters without moving the rotors.
+
+```sh
+./enigma --encrypt AAAAA
+printf 'BDZGO\n' | ./enigma
+./enigma --help
 ```
 
+<details>
+<summary><strong>Load a JSON preset</strong></summary>
+
+Save this example as `presets/demo.enigma`. Create the directory if necessary. Ring numbers start at 1. Position numbers start at 0 for A.
+
+```json
+{
+  "rotors": ["I", "II", "III"],
+  "ring_settings": [1, 1, 1],
+  "start_positions": [0, 0, 0],
+  "reflector": "UKW-B",
+  "plugboard": [["A", "V"], ["B", "S"]]
+}
+```
+
+```sh
+./enigma --preset demo --encrypt HELLO
+```
+
+</details>
+
+## Deploy to Vercel
+
+1. Push the project files to your Git repository.
+2. Import the repository into Vercel.
+3. Keep the repository root as the project directory.
+4. Use the **Other** framework preset.
+5. Leave the build command empty.
+6. Select **Deploy**.
+7. Open the deployment URL.
+8. Do the [machine check](#check-the-machine).
+9. Reload the page. Make sure that both logs still show the letters.
+
+[vercel.json](vercel.json) selects `web/` as the [output directory](https://vercel.com/docs/project-configuration/vercel-json#outputdirectory). The site needs no server functions, database or environment variables. Keep local logs outside `web/`.
+
+## Run the tests
+
+```sh
+make test
+node tests/browser.mjs
+```
+
+The C tests check the cipher, double stepping, log storage, scrolling and deletion. The Node.js test compares the browser cipher with the C application. The tests use temporary files.
+
+See the [interface checks](GUI_TRANSITION.md) for manual tests.
+
 ---
 
-## 🏗️ Architecture
-
-The simulator is built with a modular C architecture:
-
-- `src/enigma.c`: The "brain" of the machine, managing signal flow.
-- `src/gui.c`: Modern Raylib-based graphical rendering.
-- `src/ui.c`: Character-based `ncurses` terminal interface.
-- `src/rotor.c`: Handles wiring rotations and the stepping mechanism.
-- `src/preset.c`: Serialization of machine state via `cJSON`.
-
----
-
-## 🧪 Historical Verification
-
-This simulator has been verified against known historical test vectors:
-- **Input**: `AAAAA`
-- **Settings**: Rotors I, II, III | Reflector B | Start AAA | Ring 01.01.01
-- **Output**: `BDZGO` ✅
-
----
-
-## 📜 License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
----
-
-## 🙌 Acknowledgments
-
-- Dedicated to the cryptanalysts at Bletchley Park who changed the course of history.
-- Built with ❤️ using [Raylib](https://github.com/raysan5/raylib) and [cJSON](https://github.com/DaveGamble/cJSON).
-
----
-*Disclaimer: This is a historical simulation intended for educational purposes only.*
+The C application uses [ncurses](https://invisible-island.net/ncurses/), [raylib](https://www.raylib.com/) and [cJSON](https://github.com/DaveGamble/cJSON). The desktop font is [Liberation Mono](assets/LICENSE).

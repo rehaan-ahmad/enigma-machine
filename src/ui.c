@@ -1,128 +1,126 @@
 #include "ui.h"
+#include "history.h"
 #include <ncurses.h>
-#include <string.h>
-#include <ctype.h>
-
-#define COLOR_ROTOR 1
-#define COLOR_LAMP_ON 2
-#define COLOR_LAMP_OFF 3
-#define COLOR_KEY 4
-
-static void setup_colors() {
-    start_color();
-    init_pair(COLOR_ROTOR, COLOR_CYAN, COLOR_BLACK);
-    init_pair(COLOR_LAMP_ON, COLOR_YELLOW, COLOR_BLACK);
-    init_pair(COLOR_LAMP_OFF, COLOR_WHITE, COLOR_BLACK);
-    init_pair(COLOR_KEY, COLOR_GREEN, COLOR_BLACK);
-}
-
-static void draw_rotor(int y, int x, int pos, const char* name) {
-    attron(COLOR_PAIR(COLOR_ROTOR) | A_BOLD);
-    mvprintw(y, x, "[ %s ]", name);
-    mvprintw(y + 1, x, "  %c  ", 'A' + pos);
-    attroff(COLOR_PAIR(COLOR_ROTOR) | A_BOLD);
-}
-
-static void draw_lamp(int y, int x, char letter, bool on) {
-    if (on) {
-        attron(COLOR_PAIR(COLOR_LAMP_ON) | A_BOLD | A_UNDERLINE);
-    } else {
-        attron(COLOR_PAIR(COLOR_LAMP_OFF));
-    }
-    mvprintw(y, x, "( %c )", letter);
-    attroff(COLOR_PAIR(COLOR_LAMP_ON) | A_BOLD | A_UNDERLINE | COLOR_PAIR(COLOR_LAMP_OFF));
-}
-
-static void draw_keyboard(int y, int x) {
-    const char* rows[] = {"QWERTZUIO", "ASDFGHJK", "PYXCVBNM"};
-    int offsets[] = {0, 2, 4};
-    
-    for (int r = 0; r < 3; r++) {
-        for (int i = 0; i < (int)strlen(rows[r]); i++) {
-            mvprintw(y + r, x + offsets[r] + i * 4, "[ %c ]", rows[r][i]);
-        }
-    }
-}
-
-static void draw_lampboard(int y, int x, char highlight) {
-    const char* rows[] = {"QWERTZUIO", "ASDFGHJK", "PYXCVBNM"};
-    int offsets[] = {0, 2, 4};
-    
-    for (int r = 0; r < 3; r++) {
-        for (int i = 0; i < (int)strlen(rows[r]); i++) {
-            draw_lamp(y + r, x + offsets[r] + i * 5, rows[r][i], rows[r][i] == highlight);
-        }
-    }
-}
 
 void ui_init(void) {
-    initscr();
-    raw();
-    keypad(stdscr, TRUE);
-    noecho();
-    curs_set(0);
-    setup_colors();
+  initscr();
+  raw();
+  keypad(stdscr, TRUE);
+  noecho();
+  curs_set(0);
+  if (has_colors()) {
+    start_color();
+    use_default_colors();
+    init_pair(1, COLOR_CYAN, -1);
+    init_pair(2, COLOR_YELLOW, -1);
+  }
+}
+void ui_cleanup(void) { endwin(); }
+
+static void tape(const Tape *t, size_t offset, int y, int x, int color,
+                 const char *name) {
+  size_t end = tape_end(t, offset);
+  attron(COLOR_PAIR(color) | A_BOLD);
+  mvprintw(y, x, "%-6s %zu", name, t->length);
+  size_t start = end > 50 ? end - 50 : 0;
+  for (size_t i = start; i < end; i++) {
+    int k = i - start;
+    mvaddch(y + 1 + k / 25, x + k % 25 + k % 25 / 5, t->text[i]);
+  }
+  if (!end)
+    mvaddstr(y + 1, x, "--");
+  attroff(COLOR_PAIR(color) | A_BOLD);
 }
 
-void ui_cleanup(void) {
-    endwin();
-}
-
-void ui_run(EnigmaMachine* machine) {
-    int ch;
-    char last_out = 0;
-    
-    while (1) {
-        clear();
-        
-        // Header
-        attron(A_BOLD | A_UNDERLINE);
-        mvprintw(1, 10, "ENIGMA MACHINE SIMULATOR - M3 (Wermacht/Heer)");
-        attroff(A_BOLD | A_UNDERLINE);
-        
-        // Rotors
-        mvprintw(4, 5, "ROTORS:");
-        for (int i = 0; i < NUM_ROTORS; i++) {
-            char nameStr[8];
-            snprintf(nameStr, sizeof(nameStr), "%s", machine->rotorNames[i]);
-            draw_rotor(5, 5 + (NUM_ROTORS - 1 - i) * 10, machine->rotors[i].currentPosition, nameStr);
+void ui_run(EnigmaMachine *m) {
+  History h;
+  history_open(&h);
+  char last = 0, out = 0;
+  bool confirm = false;
+  const char *rows[] = {"QWERTZUIO", "ASDFGHJK", "PYXCVBNML"};
+  while (1) {
+    erase();
+    int x = (COLS - 70) / 2, y = (LINES - 21) / 2;
+    if (COLS < 70 || LINES < 21)
+      mvaddstr(0, 0, "Resize to 70 x 21 or press Esc.");
+    else {
+      attron(A_BOLD | COLOR_PAIR(1));
+      mvaddstr(y, x, "ENIGMA  M3     /     UKW-B");
+      attroff(A_BOLD | COLOR_PAIR(1));
+      for (int i = 0; i < 3; i++)
+        mvprintw(y + 2, x + 12 * i, "%s [%c] %02d", m->rotorNames[i],
+                 rotorGetPositionLetter(&m->rotors[i]), m->ringSettings[i]);
+      mvaddstr(y + 2, x + 40, "PLUGBOARD");
+      int n = 0;
+      for (int i = 0; i < 26; i++)
+        if (m->plugboard.map[i] > i) {
+          mvprintw(y + 3 + n / 5, x + 40 + n % 5 * 5, "%c%c", 'A' + i,
+                   'A' + m->plugboard.map[i]);
+          n++;
         }
-        
-        // Lampboard
-        mvprintw(10, 5, "LAMPBOARD:");
-        draw_lampboard(11, 5, last_out);
-        
-        // Keyboard
-        mvprintw(16, 5, "KEYBOARD:");
-        draw_keyboard(17, 5);
-        
-        // Plugboard
-        mvprintw(5, 45, "PLUGBOARD:");
-        int pb_idx = 0;
-        for (int i = 0; i < ALPHABET_SIZE; i++) {
-            if (machine->plugboard.map[i] > i) {
-                mvprintw(6 + pb_idx, 45, "%c <-> %c", 'A' + i, 'A' + machine->plugboard.map[i]);
-                pb_idx++;
-            }
-        }
-        
-        // Instructions
-        mvprintw(22, 5, "TYPE A-Z TO ENCRYPT | ESC TO QUIT | '|' TO RESET");
-        
-        refresh();
-        
-        ch = getch();
-        if (ch == 27) break; // ESC
-        if (ch == '|') {
-            resetMachine(machine);
-            last_out = 0;
-            continue;
-        }
-        
-        if (isalpha(ch)) {
-            last_out = encryptChar(machine, toupper(ch));
-        } else {
-            last_out = 0;
-        }
+      if (!n)
+        mvaddstr(y + 3, x + 40, "--");
+      for (int b = 0; b < 2; b++)
+        for (int r = 0; r < 3; r++)
+          for (int i = 0; rows[r][i]; i++) {
+            char c = rows[r][i];
+            bool on = c == (b ? last : out);
+            if (on)
+              attron(A_REVERSE | A_BOLD);
+            mvprintw(y + 5 + b * 4 + r, x + i * 4 + (r == 1 ? 2 : 0),
+                     b ? "[%c]" : "(%c)", c);
+            if (on)
+              attroff(A_REVERSE | A_BOLD);
+          }
+      mvprintw(y + 7, x + 40, "History   %zu letters back", h.offset);
+      mvaddstr(y + 9, x + 40, "PgUp / PgDn   Browse");
+      mvaddstr(y + 10, x + 40, "End           Latest");
+      mvhline(y + 12, x, ACS_HLINE, 69);
+      tape(&h.input, h.offset, y + 13, x, 1, "INPUT");
+      tape(&h.output, h.offset, y + 13, x + 40, 2, "OUTPUT");
+      mvhline(y + 16, x, ACS_HLINE, 69);
+      mvaddstr(
+          y + 18, x,
+          "A-Z  Type     |  Reset rotors     F2  Clear logs     Esc  Exit");
+      if (confirm)
+        mvaddstr(y + 20, x,
+                 "Delete both logs?  Y to confirm / any other key to cancel");
+      else if (h.error)
+        mvaddstr(y + 20, x, "Log error. Check file access and restart.");
     }
+    int ch = getch();
+    if (ch == KEY_RESIZE)
+      continue;
+    if (confirm) {
+      if (ch == 'Y' || ch == 'y') {
+        history_clear(&h);
+        last = out = 0;
+      }
+      confirm = false;
+      continue;
+    }
+    if (ch == 27 || ch == 3)
+      break;
+    if (COLS < 70 || LINES < 21)
+      continue;
+    if (ch == KEY_F(2))
+      confirm = true;
+    else if (ch == KEY_PPAGE)
+      history_scroll(&h, 50, 50);
+    else if (ch == KEY_NPAGE)
+      history_scroll(&h, -50, 50);
+    else if (ch == KEY_END)
+      h.offset = 0;
+    else if (ch == '|' || ch == KEY_BACKSPACE || ch == 127) {
+      resetMachine(m);
+      last = out = 0;
+    } else {
+      char result = history_type(&h, m, ch);
+      if (result) {
+        last = ch >= 'a' ? ch - 32 : ch;
+        out = result;
+      }
+    }
+  }
+  history_close(&h);
 }

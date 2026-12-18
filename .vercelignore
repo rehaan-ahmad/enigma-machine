@@ -1,0 +1,6 @@
+*.log
+presets/
+src/
+assets/
+tests/
+enigma

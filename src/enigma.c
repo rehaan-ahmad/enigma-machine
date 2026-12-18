@@ -17,8 +17,9 @@ EnigmaMachine createEnigmaMachine(void) {
     machine.reflector = createReflector("YRUHQSLDPXNGOKMIEBFZCWVJAT", "UKW-B");
     machine.plugboard = createPlugboard();
     for (int i = 0; i < NUM_ROTORS; i++) machine.rotorNames[i] = "None";
-    memset(machine.ringSettings, 1, sizeof(machine.ringSettings));
+    for (int i = 0; i < NUM_ROTORS; i++) machine.ringSettings[i] = 1;
     memset(machine.startPositions, 0, sizeof(machine.startPositions));
+    setRotorOrder(&machine, (const char*[]){"I","II","III"});
     return machine;
 }
 

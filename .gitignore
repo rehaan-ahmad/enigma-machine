@@ -9,3 +9,5 @@ presets/*.enigma
 
 input.log
 output.log
+src/*.d
+.vercel/

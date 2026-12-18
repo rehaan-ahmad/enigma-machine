@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Enigma M3 · Rotor cipher simulator</title>
+    <meta
+      name="description"
+      content="Operate a three-rotor Enigma machine in your browser. Set the rotors, connect the plugboard and see each letter on the lampboard."
+    />
+    <link rel="stylesheet" href="./style.css" />
+    <link rel="icon" href="./mark.svg" />
+    <script type="module" src="./app.mjs"></script>
+  </head>
+  <body>
+    <header>
+      <h1><img src="./mark.svg" alt="" />ENIGMA <span>M3</span></h1>
+      <nav>
+        <button id="reset">
+          <svg viewBox="0 0 24 24"><path d="M4 11a8 8 0 1 1 2 7M4 4v7h7" /></svg
+          >Reset rotors
+        </button>
+        <button id="settings">
+          <svg viewBox="0 0 24 24">
+            <path d="M3 7h5m4 0h9M3 17h9m4 0h5" />
+            <circle cx="10" cy="7" r="2.5" />
+            <circle cx="14" cy="17" r="2.5" /></svg
+          >Settings
+        </button>
+      </nav>
+    </header>
+    <main>
+      <section class="machine" aria-label="Machine">
+        <div class="rotors">
+          <div class="plate">M3<small>UKW-B</small></div>
+          <div id="wheels"></div>
+          <div class="plate start">AAA<small>START</small></div>
+        </div>
+        <h2>Lampboard</h2>
+        <div id="lamps"></div>
+        <h2>Keyboard</h2>
+        <div id="keys"></div>
+        <div class="plugs">
+          <button id="plug">
+            <svg viewBox="0 0 24 24">
+              <path d="M5 9v5a7 7 0 0 0 14 0V9M3 4h4v5H3zM17 4h4v5h-4z" /></svg
+            >Plugboard
+          </button>
+          <div id="pairs"></div>
+        </div>
+      </section>
+      <aside>
+        <div class="heading">
+          <h2>Message log</h2>
+          <button id="clear">
+            <svg viewBox="0 0 24 24">
+              <path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7" /></svg
+            >Clear
+          </button>
+        </div>
+        <div id="records"></div>
+        <div class="status">
+          <span id="saved" role="status">Saved in this browser</span
+          ><span id="count">0 letters</span>
+        </div>
+      </aside>
+    </main>
+    <footer>
+      <span>Type A–Z or select a key.</span
+      ><span>Enigma M3 &nbsp; / &nbsp; Rotor cipher simulator</span>
+    </footer>
+    <dialog id="config">
+      <form id="options">
+        <h2>Machine settings</h2>
+        <p>Set the rotors from left to right. Use each rotor once.</p>
+        <div class="grid" id="fields"><b>Rotor</b><b>Ring</b><b>Start</b></div>
+        <p>Apply resets the rotors. Your message log stays on this device.</p>
+        <nav>
+          <button type="button" id="defaults">Defaults</button
+          ><button type="button" id="cancel">Cancel</button
+          ><button class="primary">Apply</button>
+        </nav>
+      </form>
+    </dialog>
+    <dialog id="confirm">
+      <h2>Clear the message log?</h2>
+      <p>
+        This deletes all input and output in this browser. The rotors stay in
+        position.
+      </p>
+      <nav>
+        <button id="keep">Cancel</button
+        ><button class="primary" id="erase">Clear both</button>
+      </nav>
+    </dialog>
+    <div id="toast" role="status"></div>
+  </body>
+</html>
